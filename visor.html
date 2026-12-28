@@ -12,20 +12,26 @@
 .selection{position:absolute;bottom:81px;left:12px;max-width:calc(100% - 24px);display:none;background:#fff;border:2px solid #ffcc00;box-shadow:0 2px 9px #0004;border-radius:9px;padding:8px 10px;align-items:center;gap:8px;z-index:3}.selection.visible{display:flex}.selected-dot{background:#ffdd00;border:2px solid #222;border-radius:3px;width:16px;height:16px;flex:none}.selection strong{font-size:12px;overflow-wrap:anywhere}.selection button{font-size:12px;padding:6px 9px;flex:none}.details{z-index:5}.north{color:#173b50;text-shadow:0 0 3px white,0 0 3px white}
 @media(max-width:680px){.mapmode{top:8px;right:39px;gap:2px;padding:3px}.mapmode button{padding:6px;font-size:11px}.selection{bottom:88px;left:8px;max-width:calc(100% - 16px)}.attribution{bottom:45px;left:8px;right:8px;max-width:none;font-size:10px}.details{top:65px;right:8px;max-height:60%;width:min(330px,calc(100% - 58px))}.mapnote{bottom:8px;left:8px;max-width:95%}}
 </style></head>
-<body><header><div><h1>VISOR GEOGRÁFICO</h1><small>Consulta territorial · Bolivia</small></div><span class="tag">Versión de consulta</span></header>
+<body><header><div><h1>VISOR GEOGRÁFICO INSTITUCIONAL</h1><small>Consulta territorial · Bolivia</small></div><span class="tag">Versión de consulta</span></header>
 <div class="layout"><aside>
 <h2>Buscar elementos</h2><form id="search"><input type="search" id="q" placeholder="Código único o nombre de área" autocomplete="off" required><button class="primary">Buscar en capas</button></form><div id="result" aria-live="polite"></div>
 <div id="status" class="status">Preparando coberturas…</div>
 <h2>Capas disponibles</h2><div id="layers"></div>
 <h2>Herramientas</h2><div class="tools"><button id="home" type="button">Zona de trabajo</button><button id="national" type="button">Bolivia</button><button id="viewestado3" type="button">Ver Estado 3</button></div>
-<p class="hint">Selecciona una cobertura para consultar sus atributos. Desplaza el mapa y usa + / − o separa dos dedos para acercarte.</p><p class="hint">Fuente: cinco coberturas entregadas. Coordenadas WGS84. Consulta referencial, no certificación.</p>
+<p class="hint">Selecciona una cobertura para consultar sus atributos. Desplaza el mapa y usa + / − o separa dos dedos para acercarte.</p><p class="hint">Fuente: coberturas de consulta cargadas. Coordenadas WGS84. Consulta referencial, no certificación.</p>
 </aside><main id="mapPanel" class="map" aria-label="Mapa de coberturas territoriales"><canvas id="map" aria-label="Mapa interactivo"></canvas><div class="toolbar"><button id="plus" title="Acercar" aria-label="Acercar">+</button><button id="minus" title="Alejar" aria-label="Alejar">−</button><button id="reset" class="viewbtn" title="Zona de trabajo">⌂</button></div><div class="mapmode" aria-label="Mapa de fondo"><button id="cartographic" class="active" aria-pressed="true">Cartográfico</button><button id="satellite" aria-pressed="false">Satelital</button></div><div class="north">▲<br>N</div><div id="attribution" class="attribution"><a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017) · <span id="satStatus">Cargando imágenes…</span></div><div class="selection" id="selection"><span class="selected-dot"></span><strong id="selectionName"></strong><button id="showAttrs">Ver atributos</button><button id="clearSelection" aria-label="Quitar selección">×</button></div><div class="mapnote" id="mapnote">WGS84 · Coordenadas geográficas</div><section class="details" id="details" aria-live="polite"><button class="close" id="close" aria-label="Cerrar atributos">×</button><h3 id="dt"></h3><table id="attrs"></table></section></main></div>
 <script>
 "use strict";
 const data=/* DATA */null;
-const colors={'Tramite Ley 535':'#F4E6A5','ATEs Por Cuadricula':'#F2B6C4','Area Restringida':'#FFFFFF','Contratos Mineros':'#C5B5A5','ATEs Por Pertenencia':'#E6B2D2','Contrato Administrativo Minero por Adecuación':'#AFC8E8','Contrato Administrativo Minero':'#C7D9A8','Reserva ley 535':'#D7B8EA','Area Revertida':'#B9D8F0','Solicitudes de Contrato y/o Peticiones Mineras':'#E8C99B','Licencia de Prospección y Exploración-Otorgada':'#B7DED0','Area Inmovilizada':'#9EDFD8'};
-const names={dep:'Departamentos',epsas:'EPSAS',base:'Base general',estado3:'Estado 3',estado:'Estado 40'};
-const order=['dep','epsas','base','estado3','estado'],visible={dep:true,epsas:true,base:true,estado3:true,estado:true};
+const config=/* CONFIG */null;
+const settings=Object.fromEntries(config.layers.map(l=>[l.key,l]));
+const names=Object.fromEntries(config.layers.map(l=>[l.key,l.name]));
+const order=config.layers.map(l=>l.key).sort((a,b)=>({dep:0,epsas:1,base:2,estado3:3,estado:4}[a]??5)-({dep:0,epsas:1,base:2,estado3:3,estado:4}[b]??5));
+const visible=Object.fromEntries(config.layers.map(l=>[l.key,l.visible!==false]));
+document.title=config.title;
+document.querySelector('h1').textContent=config.title;
+document.querySelector('header small').textContent=config.subtitle;
+document.querySelector('.tag').textContent=config.tag;
 const $=id=>document.getElementById(id), canvas=$('map'), ctx=canvas.getContext('2d');
 let W=0,H=0,view={x:0,y:0,s:1},selected=null,drawn=[],records=[],frame=0;
 let satellite=false, tileCache=new Map();
@@ -58,40 +64,42 @@ $('satellite').onclick=()=>setBasemap(true);$('cartographic').onclick=()=>setBas
 const px=lon=>lon*Math.PI/180, py=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
 const lon=x=>x*180/Math.PI,lat=y=>(2*Math.atan(Math.exp(y))-Math.PI/2)*180/Math.PI;
 const blank=()=>[Infinity,Infinity,-Infinity,-Infinity];function extend(b,c){b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[2]);b[3]=Math.max(b[3],c[3]);return b}
-function project(f,key){const b=blank();const coords=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;const polys=coords.map(poly=>poly.map(ring=>ring.map(c=>{const x=px(c[0]),y=py(c[1]);extend(b,[x,y,x,y]);return [x,y]})));return {key,p:f.properties,polys,b}}
-for(const key of order) for(const f of data[key].features) records.push(project(f,key));
+function project(f,key){const b=blank(),g=f.geometry, t=g.type;
+ const pt=c=>{const x=px(c[0]),y=py(Math.max(-85.05112878,Math.min(85.05112878,c[1])));extend(b,[x,y,x,y]);return [x,y]};
+ let polys=[],lines=[],points=[];
+ if(t==='Polygon'||t==='MultiPolygon')polys=(t==='Polygon'?[g.coordinates]:g.coordinates).map(poly=>poly.map(ring=>ring.map(pt)));
+ else if(t==='LineString'||t==='MultiLineString')lines=(t==='LineString'?[g.coordinates]:g.coordinates).map(line=>line.map(pt));
+ else if(t==='Point'||t==='MultiPoint')points=(t==='Point'?[g.coordinates]:g.coordinates).map(pt);
+ return {key,p:f.properties||{},polys,lines,points,b}}
+for(const key of order) for(const f of data[key].features) if(f.geometry) {const r=project(f,key);if(r.b.every(Number.isFinite))records.push(r)}
 function fit(b,pad=35){if(!W||!H)return;view.x=(b[0]+b[2])/2;view.y=(b[1]+b[3])/2;view.s=Math.min(Math.max(20,W-2*pad)/Math.max(.00005,b[2]-b[0]),Math.max(20,H-2*pad)/Math.max(.00005,b[3]-b[1]));view.s=Math.min(10e6,view.s);redraw()}
 function extent(keys){return records.filter(r=>keys.includes(r.key)).reduce((b,r)=>extend(b,r.b),blank())}
-const study=extent(['base','estado','epsas']), country=extent(['dep']), estado3Bounds=extent(['estado3']);
+const allExtent=extent(order),safeExtent=b=>b.every(Number.isFinite)?b:allExtent;
+const study=safeExtent(extent(['base','estado','epsas'])), country=safeExtent(extent(['dep'])), estado3Bounds=safeExtent(extent(['estado3']));
 function X(x){return W/2+(x-view.x)*view.s}function Y(y){return H/2-(y-view.y)*view.s}
 function redraw(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;render()})}
 const hydro=r=>String(r.p.HIDRO??'').trim().toUpperCase()==='HIDROGRAFIA';
-const hatchStyles={gray:{fill:'#d7dbdf',line:'#626d78',stroke:'#626d78'},blue:{fill:'#a9dff5',line:'#006fae',stroke:'#006fae'}};
-let hatches=null;
-function makeHatch(st){
+const hatches=new Map();
+function makeHatch(stroke){
  const c=document.createElement('canvas');c.width=9;c.height=9;const g=c.getContext('2d');
- // Same diagonal orientation and spacing for both classes.
- g.strokeStyle=st.line;g.lineWidth=1.7;g.beginPath();
+ g.strokeStyle=stroke;g.lineWidth=1.7;g.beginPath();
  for(let k=-9;k<=9;k+=9){g.moveTo(k,9);g.lineTo(k+9,0)}g.stroke();
  return ctx.createPattern(c,'repeat');
 }
-function style(r){
- if(r.key==='dep')return [null,'#161616',1.1];
- if(r.key==='epsas')return ['#a6eaf3','#45bfd3',2];
- if(r.key==='estado')return ['#f39a9a','#bb6262',.75];
- if(r.key==='estado3'){const st=hydro(r)?hatchStyles.blue:hatchStyles.gray;return [st.fill,st.stroke,.8]}
- return [colors[r.p.tipo_area_]||'#d6dce0','#8a8078',.85]
-}
-function pathFor(r){const path=new Path2D();for(const poly of r.polys)for(const ring of poly){let lastx,lasty;for(let i=0;i<ring.length;i++){let x=X(ring[i][0]),y=Y(ring[i][1]);if(i===0){path.moveTo(x,y);lastx=x;lasty=y}else if(i===ring.length-1||Math.abs(x-lastx)+Math.abs(y-lasty)>.42){path.lineTo(x,y);lastx=x;lasty=y}}path.closePath()}return path}
-function render(){if(!W||!H)return;ctx.clearRect(0,0,W,H);ctx.fillStyle='#f5f7f5';ctx.fillRect(0,0,W,H);drawn=[];const imagery=satellite&&drawSatellite();if(!hatches)hatches={gray:makeHatch(hatchStyles.gray),blue:makeHatch(hatchStyles.blue)};
+function category(r){const l=settings[r.key];return l.field?String(r.p[l.field]??'').trim():''}
+function style(r){const l=settings[r.key],c=l.categories?.[category(r)]||{};return [l.outline?null:(c.fill||l.fill),c.stroke||l.stroke,l.width||1]}
+function pathFor(r){const path=new Path2D();for(const poly of r.polys)for(const ring of poly){let lastx,lasty;for(let i=0;i<ring.length;i++){let x=X(ring[i][0]),y=Y(ring[i][1]);if(i===0){path.moveTo(x,y);lastx=x;lasty=y}else if(i===ring.length-1||Math.abs(x-lastx)+Math.abs(y-lasty)>.42){path.lineTo(x,y);lastx=x;lasty=y}}path.closePath()}
+ for(const line of r.lines)line.forEach((p,i)=>i?path.lineTo(X(p[0]),Y(p[1])):path.moveTo(X(p[0]),Y(p[1])));
+ for(const p of r.points){path.moveTo(X(p[0])+5,Y(p[1]));path.arc(X(p[0]),Y(p[1]),5,0,Math.PI*2);path.closePath()}return path}
+function render(){if(!W||!H)return;ctx.clearRect(0,0,W,H);ctx.fillStyle='#f5f7f5';ctx.fillRect(0,0,W,H);drawn=[];const imagery=satellite&&drawSatellite();
 const d=180/Math.PI;const span=W/view.s*d;const step=[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,20].find(v=>v>=span/7)||20;
 const minlon=lon(view.x-W/(2*view.s)),maxlon=lon(view.x+W/(2*view.s)),minlat=lat(view.y-H/(2*view.s)),maxlat=lat(view.y+H/(2*view.s));
 ctx.strokeStyle=imagery?'#ffffff35':'#dce3e1';ctx.fillStyle=imagery?'#ffffff':'#879a9d';ctx.font='10px system-ui';ctx.lineWidth=.6;
 for(let a=Math.ceil(minlon/step)*step;a<=maxlon;a+=step){const x=X(px(a));ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();ctx.fillText(a.toFixed(step<.1?3:1)+'°',x+3,H-25)}
 for(let a=Math.ceil(minlat/step)*step;a<=maxlat;a+=step){const y=Y(py(a));ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();ctx.fillText(a.toFixed(step<.1?3:1)+'°',5,y-3)}
-for(const r of records){if(!visible[r.key]||X(r.b[2])<0||X(r.b[0])>W||Y(r.b[0])<0||Y(r.b[3])>H)continue;const p=pathFor(r),[fill,stroke,w]=style(r);if(fill){ctx.fillStyle=fill;ctx.globalAlpha=r.key==='epsas'?(imagery?.36:.70):r.key==='estado3'?(imagery?.36:.60):(imagery?.70:.88);ctx.fill(p,'evenodd');ctx.globalAlpha=1}if(r.key==='estado3'){ctx.fillStyle=hydro(r)?hatches.blue:hatches.gray;ctx.globalAlpha=.95;ctx.fill(p,'evenodd');ctx.globalAlpha=1}if(imagery&&r.key==='dep'){ctx.strokeStyle='#ffffffb3';ctx.lineWidth=w+1.7;ctx.stroke(p)}ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke(p);drawn.push({r,p})}
+for(const r of records){if(!visible[r.key]||X(r.b[2])<0||X(r.b[0])>W||Y(r.b[0])<0||Y(r.b[3])>H)continue;const p=pathFor(r),[fill,stroke,w]=style(r);if(fill&&(r.polys.length||r.points.length)){ctx.fillStyle=fill;ctx.globalAlpha=r.key==='epsas'?(imagery?.36:.70):r.key==='estado3'?(imagery?.36:.60):(imagery?.70:.88);ctx.fill(p,'evenodd');ctx.globalAlpha=1}if(settings[r.key].mode==='hatch'&&r.polys.length){if(!hatches.has(stroke))hatches.set(stroke,makeHatch(stroke));ctx.fillStyle=hatches.get(stroke);ctx.globalAlpha=.95;ctx.fill(p,'evenodd');ctx.globalAlpha=1}if(imagery&&r.key==='dep'){ctx.strokeStyle='#ffffffb3';ctx.lineWidth=w+1.7;ctx.stroke(p)}ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke(p);drawn.push({r,p})}
 if(selected&&visible[selected.key]){
- const p=pathFor(selected);ctx.save();ctx.globalAlpha=.62;ctx.fillStyle='#ffdf00';ctx.fill(p,'evenodd');ctx.restore();
+ const p=pathFor(selected);ctx.save();ctx.globalAlpha=.62;ctx.fillStyle='#ffdf00';if(selected.polys.length||selected.points.length)ctx.fill(p,'evenodd');ctx.restore();
  ctx.strokeStyle='#141414';ctx.lineWidth=8;ctx.stroke(p);ctx.strokeStyle='#ffdf00';ctx.lineWidth=5;ctx.stroke(p);
  // A halo remains visible when the feature is smaller than a few screen pixels.
  const rw=X(selected.b[2])-X(selected.b[0]),rh=Y(selected.b[1])-Y(selected.b[3]);
@@ -102,7 +110,7 @@ if(visible.dep&&span>5){ctx.font='bold 11px system-ui';ctx.textAlign='center';ct
 const km=6371*Math.cos(lat(view.y)*Math.PI/180)*100/view.s;$('mapnote').textContent='WGS84 · 100 px ≈ '+(km>=1?km.toFixed(1)+' km':(km*1000).toFixed(0)+' m')+' · '+lat(view.y).toFixed(4)+'°, '+lon(view.x).toFixed(4)+'°';
 }
 function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const initial=!W;W=r.width;H=r.height;canvas.width=W;canvas.height=H;if(initial)fit(study);else redraw()}new ResizeObserver(resize).observe(canvas);
-function title(r){return r.p.area||r.p.DEPARTAMEN||String(r.p.codigo??(r.key==='epsas'?'Cobertura EPSAS':names[r.key]))}
+function title(r){return r.p.area||r.p.DEPARTAMEN||r.p.nombre||r.p.NOMBRE||String(r.p.codigo_uni??r.p.codigo??(r.key==='epsas'?'Cobertura EPSAS':names[r.key]))}
 function inspect(r,zoom=false){
  selected=r;visible[r.key]=true;$('check-'+r.key).checked=true;
  const mobile=window.matchMedia('(max-width:680px)').matches;
@@ -118,11 +126,15 @@ $('showAttrs').onclick=()=>$('details').classList.toggle('visible');
 $('close').onclick=()=>$('details').classList.remove('visible');
 $('clearSelection').onclick=()=>{$('details').classList.remove('visible');$('selection').classList.remove('visible');selected=null;redraw()};
 function norm(v){return String(v??'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^([0-9]+)\.0+$/,'$1')}
-$('search').onsubmit=e=>{e.preventDefault();const q=norm($('q').value),out=$('result');out.replaceChildren();if(!q)return;let hits=[];for(const r of records){const keys=r.key==='estado'?['codigo','gid','regional']:r.key==='estado3'?['codigo','gid','regional','HIDRO','ANALISIS']:r.key==='base'?['codigo_uni','id_registr','fk_area_mi','area','actor_mine','padron','tipo_area_','municipio']:Object.keys(r.p);const vals=keys.map(k=>norm(r.p[k]));const codes=['codigo','codigo_uni','id_registr','fk_area_mi','gid'].map(k=>norm(r.p[k]));if(vals.some(v=>v.includes(q)))hits.push({r,score:codes.includes(q)?3:vals.includes(q)?2:1})}hits.sort((a,b)=>b.score-a.score);const msg=document.createElement('p');msg.className='hint';msg.textContent=hits.length?hits.length+' coincidencia(s)':'Sin coincidencias en las cinco coberturas.';out.append(msg);for(const {r} of hits.slice(0,60)){const btn=document.createElement('button');btn.type='button';btn.className='result';const b=document.createElement('strong'),s=document.createElement('small');b.textContent=title(r);s.textContent=names[r.key]+(r.p.codigo_uni?' · '+r.p.codigo_uni:r.p.anal?' · anal '+r.p.anal:r.key==='estado3'&&hydro(r)?' · HIDROGRAFIA':'');btn.append(b,s);btn.onclick=()=>inspect(r,true);out.append(btn)}if(hits.length===1||hits[0]?.score===3)inspect(hits[0].r,true)};
-function layer(key){const row=document.createElement('div');row.className='layer';const check=document.createElement('input');check.type='checkbox';check.id='check-'+key;check.checked=true;check.setAttribute('aria-label',names[key]);check.onchange=()=>{visible[key]=check.checked;if(!check.checked&&selected?.key===key)$('clearSelection').click();redraw()};const sw=document.createElement('span');sw.className='sw';sw.style.background=key==='dep'?'white':key==='epsas'?'#a6eaf3':key==='estado'?'#f39a9a':key==='estado3'?'repeating-linear-gradient(135deg,#d7dbdf 0 4px,#626d78 4px 6px,#d7dbdf 6px 9px)':'#F4E6A5';if(key==='dep')sw.style.border='2px solid black';const content=document.createElement('div');const name=document.createElement('strong');name.textContent=names[key];const count=document.createElement('small');count.textContent=data[key].features.length.toLocaleString('es-BO')+' elementos';content.append(name,count);let legends=key==='base'?Object.entries(colors):key==='estado'?[['2 · anal = 2','#f39a9a']]:key==='estado3'?[['Sin etiqueta HIDROGRAFIA · 13.747','repeating-linear-gradient(135deg,#d7dbdf 0 4px,#626d78 4px 6px,#d7dbdf 6px 9px)'],['HIDROGRAFIA · 457','repeating-linear-gradient(135deg,#a9dff5 0 4px,#006fae 4px 6px,#a9dff5 6px 9px)']]:[];if(legends.length){const list=document.createElement('div');list.className='legend';for(const [t,c] of legends){const d=document.createElement('div'),s=document.createElement('span');s.className='sw';s.style.background=c;d.append(s,document.createTextNode(t));list.append(d)}content.append(list)}row.append(check,sw,content);$('layers').append(row)}
-for(const k of ['dep','base','epsas','estado3','estado'])layer(k);
-$('status').textContent='✓ '+records.length.toLocaleString('es-BO')+' elementos cargados · 5 coberturas';
-$('home').onclick=$('reset').onclick=()=>fit(study);$('national').onclick=()=>fit(country);$('viewestado3').onclick=()=>{visible.estado3=true;$('check-estado3').checked=true;fit(estado3Bounds)};
+$('search').onsubmit=e=>{e.preventDefault();const q=norm($('q').value),out=$('result');out.replaceChildren();if(!q)return;let hits=[];for(const r of records){const keys=r.key==='estado'?['codigo','gid','regional']:r.key==='estado3'?['codigo','gid','regional','HIDRO','ANALISIS']:r.key==='base'?['codigo_uni','id_registr','fk_area_mi','area','actor_mine','padron','tipo_area_','municipio']:Object.keys(r.p);if(settings[r.key].codeField&&!keys.includes(settings[r.key].codeField))keys.push(settings[r.key].codeField);const vals=keys.map(k=>norm(r.p[k]));const codes=['codigo','codigo_uni','id_registr','fk_area_mi','gid',settings[r.key].codeField].filter(Boolean).map(k=>norm(r.p[k]));if(vals.some(v=>v.includes(q)))hits.push({r,score:codes.includes(q)?3:vals.includes(q)?2:1})}hits.sort((a,b)=>b.score-a.score);const msg=document.createElement('p');msg.className='hint';msg.textContent=hits.length?hits.length+' coincidencia(s)':'Sin coincidencias en las coberturas.';out.append(msg);for(const {r} of hits.slice(0,60)){const btn=document.createElement('button');btn.type='button';btn.className='result';const b=document.createElement('strong'),s=document.createElement('small');b.textContent=title(r);s.textContent=names[r.key]+(r.p.codigo_uni?' · '+r.p.codigo_uni:r.p.anal?' · anal '+r.p.anal:r.key==='estado3'&&hydro(r)?' · HIDROGRAFIA':'');btn.append(b,s);btn.onclick=()=>inspect(r,true);out.append(btn)}if(hits.length===1||hits[0]?.score===3)inspect(hits[0].r,true)};
+function swatch(l,c){const fill=c?.fill||l.fill,stroke=c?.stroke||l.stroke;return l.outline?'white':l.mode==='hatch'?'repeating-linear-gradient(135deg,'+fill+' 0 4px,'+stroke+' 4px 6px,'+fill+' 6px 9px)':fill}
+function layer(key){const l=settings[key],row=document.createElement('div');row.className='layer';const check=document.createElement('input');check.type='checkbox';check.id='check-'+key;check.checked=visible[key];check.setAttribute('aria-label',names[key]);check.onchange=()=>{visible[key]=check.checked;if(!check.checked&&selected?.key===key)$('clearSelection').click();redraw()};const sw=document.createElement('span');sw.className='sw';sw.style.background=swatch(l);sw.style.border='1px solid '+l.stroke;const content=document.createElement('div');const name=document.createElement('strong');name.textContent=names[key];const count=document.createElement('small');count.textContent=data[key].features.length.toLocaleString('es-BO')+' elementos';content.append(name,count);const locate=document.createElement('button');locate.type='button';locate.textContent='Ver extensión';locate.style.cssText='font-size:11px;padding:3px 7px;margin:4px 0;color:#217899';locate.onclick=()=>{visible[key]=true;check.checked=true;fit(extent([key]));};content.append(locate);
+ let legends=[];if(l.field&&l.mode!=='solid'){const counts=new Map();for(const f of data[key].features){const v=String(f.properties?.[l.field]??'').trim();counts.set(v,(counts.get(v)||0)+1)}for(const [v,n] of counts)legends.push([v||'Sin valor',swatch(l,l.categories?.[v]),n]);}
+ if(legends.length){const list=document.createElement('div');list.className='legend';for(const [t,c,n] of legends){const d=document.createElement('div'),s=document.createElement('span');s.className='sw';s.style.background=c;d.append(s,document.createTextNode(t+' · '+n.toLocaleString('es-BO')));list.append(d)}content.append(list)}row.append(check,sw,content);$('layers').append(row)}
+for(const l of config.layers)layer(l.key);
+$('status').textContent='✓ '+records.length.toLocaleString('es-BO')+' elementos cargados · '+order.length+' coberturas';
+$('home').onclick=$('reset').onclick=()=>fit(study);$('national').onclick=()=>fit(country);
+if(settings.estado3){$('viewestado3').textContent='Ver '+names.estado3;$('viewestado3').onclick=()=>{visible.estado3=true;$('check-estado3').checked=true;fit(estado3Bounds)}}else $('viewestado3').style.display='none';
 function zoom(f,x=W/2,y=H/2){const before=view.s,next=Math.min(10e6,Math.max(120,view.s*f));view.x+=(x-W/2)*(1/before-1/next);view.y-=(y-H/2)*(1/before-1/next);view.s=next;redraw()}
 $('plus').onclick=()=>zoom(1.6);$('minus').onclick=()=>zoom(1/1.6);
 canvas.addEventListener('wheel',e=>{e.preventDefault();const b=canvas.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
@@ -149,7 +161,7 @@ canvas.addEventListener('pointermove',e=>{
 });
 function finish(e,cancel=false){
  if(!pointers.has(e.pointerId))return;const pos=local(e);pointers.delete(e.pointerId);
- if(!cancel&&!pointers.size&&!moved&&!hadPinch){for(let i=drawn.length-1;i>=0;i--){const{r,p}=drawn[i];if(ctx.isPointInPath(p,pos.x,pos.y,'evenodd')){inspect(r);break}}}
+ if(!cancel&&!pointers.size&&!moved&&!hadPinch){for(let i=drawn.length-1;i>=0;i--){const{r,p}=drawn[i];ctx.lineWidth=9;if(((r.polys.length||r.points.length)&&ctx.isPointInPath(p,pos.x,pos.y,'evenodd'))||ctx.isPointInStroke(p,pos.x,pos.y)){inspect(r);break}}}
  if(!pointers.size){startPoint=null;hadPinch=false;moved=false}
 }
 canvas.addEventListener('pointerup',e=>finish(e));canvas.addEventListener('pointercancel',e=>finish(e,true));canvas.addEventListener('lostpointercapture',e=>finish(e,true));
